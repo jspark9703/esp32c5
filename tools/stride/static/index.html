@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CSI Dual-Port Collector</title>
+  <style>
+    :root {
+      --bg: #f3f4f6; --panel: #fff; --text: #1f2937; --muted: #6b7280;
+      --ok: #059669; --bad: #dc2626; --line: #e5e7eb; --accent: #2563eb;
+    }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:Inter,"Noto Sans KR",system-ui,sans-serif; background:var(--bg); color:var(--text); }
+    .wrap { max-width:1400px; margin:0 auto; padding:20px; }
+    h1 { margin:0 0 18px; font-size:22px; }
+    .dashboard {
+      display:grid;
+      grid-template-columns:340px 1fr;
+      grid-template-rows:auto auto;
+      gap:14px;
+      align-items:start;
+    }
+    .dashboard .col-left { display:flex; flex-direction:column; gap:14px; }
+    .dashboard .col-right { display:flex; flex-direction:column; gap:14px; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+    @media(max-width:860px) {
+      .dashboard { grid-template-columns:1fr; }
+    }
+    .card h2 { margin:0 0 12px; font-size:16px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    label { font-size:13px; font-weight:600; }
+    input[type="text"] {
+      border:1px solid var(--line); border-radius:8px; padding:10px 12px;
+      font-size:14px; outline:none; flex:1; min-width:140px;
+    }
+    input:focus { border-color:var(--accent); }
+    button {
+      border:1px solid var(--line); background:#f9fafb; border-radius:8px;
+      padding:12px 20px; font-size:15px; font-weight:600; cursor:pointer;
+      min-width:100px;
+    }
+    button:hover { border-color:var(--accent); }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    .pill { font-size:13px; font-weight:600; padding:4px 10px; border-radius:6px; }
+    .pill.running { color:var(--ok); border:1px solid rgba(5,150,105,.3); }
+    .pill.stopped { color:var(--bad); border:1px solid rgba(220,38,38,.3); }
+    .mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+    .muted { color:var(--muted); }
+    .kv-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+    .kv-item { background:#f9fafb; border:1px solid var(--line); border-radius:8px; padding:8px; }
+    .kv-key { display:block; color:var(--muted); font-size:11px; margin-bottom:2px; }
+    .kv-val { display:block; font-size:14px; font-weight:600; }
+    .paths { font-size:12px; color:var(--muted); word-break:break-all; line-height:1.5; margin-top:8px; }
+    .stat-row { display:flex; gap:20px; margin-top:8px; font-size:13px; }
+    .stat-row span { font-weight:600; }
+    canvas { display:block; width:100%; border-radius:6px; background:#0f172a; }
+    .canvas-label { font-size:12px; color:var(--muted); margin-bottom:4px; }
+    .data-table { width:100%; border-collapse:collapse; font-size:13px; }
+    .data-table th { text-align:left; padding:6px 8px; border-bottom:2px solid var(--line); color:var(--muted); font-weight:600; }
+    .data-table td { padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+    .data-table tr:last-child td { border-bottom:none; }
+    .data-table tr:hover td { background:#f9fafb; }
+    .file-pair { display:flex; flex-direction:column; gap:2px; }
+    .file-chip { font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+      background:#f1f5f9; border:1px solid var(--line); border-radius:4px; padding:2px 6px;
+      white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:380px; }
+    .btn-del { background:#fff0f0; border:1px solid #fca5a5; color:var(--bad);
+      border-radius:6px; padding:4px 10px; font-size:12px; font-weight:600; cursor:pointer; min-width:auto; }
+    .btn-del:hover { background:#fee2e2; }
+    @media(max-width:600px) {
+      .wrap { padding:12px; }
+      .file-chip { max-width:200px; }
+      .dashboard { grid-template-columns:1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="dashboard">
+    <!-- Left column: Control + Data List -->
+    <div class="col-left">
+      <!-- Control -->
+      <div class="card">
+        <div class="row" style="margin-bottom:10px;">
+          <span id="pill" class="pill stopped">Stopped</span>
+        </div>
+        <div class="row" style="margin-bottom:8px;">
+          <label style="min-width:90px;">ESP Port 1</label>
+          <input id="inp-port1" type="text" placeholder="COM3" />
+        </div>
+        <div class="row" style="margin-bottom:8px;">
+          <label style="min-width:90px;">ESP Port 2</label>
+          <input id="inp-port2" type="text" placeholder="COM4" />
+        </div>
+        <div class="row" style="margin-bottom:8px;">
+          <label style="min-width:90px;">Prefix Folder</label>
+          <input id="inp-prefix" type="text" placeholder="e.g. test/hello/world (optional)" maxlength="200" />
+        </div>
+        <div class="row" style="margin-bottom:10px;">
+          <label style="min-width:90px;">Suffix</label>
+          <input id="inp-suffix" type="text" placeholder="(optional)" maxlength="60" />
+        </div>
+        <div class="row">
+          <button id="btn-toggle">Start</button>
+        </div>
+        <div id="paths" class="paths"></div>
+      </div>
+
+      <!-- Collected Data List -->
+      <div class="card">
+        <h2>수집된 데이터 목록</h2>
+        <div id="data-list-body"><div class="muted">데이터 없음</div></div>
+      </div>
+    </div>
+
+    <!-- Right column: ESP CSI (Dual Port) -->
+    <div class="col-right">
+      <!-- ESP1 Status -->
+      <div class="card">
+        <h2>ESP32-1 CSI</h2>
+        <div class="stat-row">
+          <div>Packets: <span id="esp-count-1" class="mono">0</span></div>
+        </div>
+        <div style="margin-top:12px;">
+          <div class="canvas-label">CSI 진폭 히트맵 (서브캐리어 × 시간)</div>
+          <canvas id="csi-canvas-1" height="128"></canvas>
+        </div>
+      </div>
+
+      <!-- ESP2 Status -->
+      <div class="card">
+        <h2>ESP32-2 CSI</h2>
+        <div class="stat-row">
+          <div>Packets: <span id="esp-count-2" class="mono">0</span></div>
+        </div>
+        <div style="margin-top:12px;">
+          <div class="canvas-label">CSI 진폭 히트맵 (서브캐리어 × 시간)</div>
+          <canvas id="csi-canvas-2" height="128"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const dataListBody = document.getElementById("data-list-body");
+const pill       = document.getElementById("pill");
+const btnToggle  = document.getElementById("btn-toggle");
+const inpPort1   = document.getElementById("inp-port1");
+const inpPort2   = document.getElementById("inp-port2");
+const inpPrefix  = document.getElementById("inp-prefix");
+const inpSuffix  = document.getElementById("inp-suffix");
+const espCount1  = document.getElementById("esp-count-1");
+const espCount2  = document.getElementById("esp-count-2");
+const pathsEl    = document.getElementById("paths");
+
+let running = false;
+let ws = null;
+let reconnTimer = null;
+
+function setRunning(r) {
+  running = r;
+  pill.textContent = r ? "Running" : "Stopped";
+  pill.className   = "pill " + (r ? "running" : "stopped");
+  btnToggle.textContent = r ? "Stop" : "Start";
+  inpPort1.disabled = r;
+  inpPort2.disabled = r;
+  inpPrefix.disabled = r;
+  inpSuffix.disabled = r;
+}
+
+function renderPaths(status) {
+  const parts = [];
+  if (status.esp_paths && status.esp_paths.esp1) parts.push("ESP1: " + status.esp_paths.esp1);
+  if (status.esp_paths && status.esp_paths.esp2) parts.push("ESP2: " + status.esp_paths.esp2);
+  pathsEl.textContent = parts.join("\n");
+}
+
+async function json_(url, opts={}) {
+  const r = await fetch(url, opts);
+  let d = null; try { d = await r.json(); } catch(_) {}
+  if (!r.ok) throw new Error(d?.detail || r.statusText);
+  return d;
+}
+
+async function refreshStatus() {
+  try {
+    const s = await json_("/collector/status");
+    setRunning(s.running);
+    espCount1.textContent = s.esp_packet_counts?.esp1 ?? 0;
+    espCount2.textContent = s.esp_packet_counts?.esp2 ?? 0;
+    renderPaths(s);
+  } catch(e) { console.error(e); }
+}
+
+async function toggle() {
+  btnToggle.disabled = true;
+  try {
+    if (running) {
+      await json_("/collector/stop", { method:"POST" });
+    } else {
+      const port1 = inpPort1.value.trim();
+      const port2 = inpPort2.value.trim();
+      if (!port1 || !port2) { alert("두 ESP 포트를 모두 입력하세요"); return; }
+      if (port1 === port2) { alert("포트 1과 포트 2는 다른 포트여야 합니다"); return; }
+      await json_("/collector/start", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ esp_port_1: port1, esp_port_2: port2, prefix_folder: inpPrefix.value.trim() || null, file_suffix: inpSuffix.value.trim() || null })
+      });
+    }
+    await refreshStatus();
+    await refreshDataList();
+  } catch(e) { alert("Error: " + e.message); }
+  finally { btnToggle.disabled = false; }
+}
+
+function connectWs() {
+  if (ws) return;
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws/live`);
+  ws.onmessage = (ev) => {
+    const d = JSON.parse(ev.data);
+    setRunning(d.running);
+    espCount1.textContent = d.esp_packet_counts?.esp1 ?? 0;
+    espCount2.textContent = d.esp_packet_counts?.esp2 ?? 0;
+    if (d.running) {
+      if (d.csi_amplitudes?.esp1) updateCsi("esp1", d.csi_amplitudes.esp1);
+      if (d.csi_amplitudes?.esp2) updateCsi("esp2", d.csi_amplitudes.esp2);
+    }
+  };
+  ws.onclose = () => { ws = null; reconnTimer = setTimeout(connectWs, 1500); };
+  ws.onerror = () => { ws?.close(); };
+}
+
+// ── CSI Heatmap ────────────────────────────────────────────────────
+const CSI_COLS = 200;
+let csiBuffers = { esp1: [], esp2: [] };
+
+function ampToColor(v, max) {
+  if (max === 0) return "rgb(0,0,0)";
+  const t = Math.min(v / max, 1);
+  if (t < 0.25) {
+    const s = t / 0.25;
+    return `rgb(0,0,${Math.round(s * 255)})`;
+  } else if (t < 0.5) {
+    const s = (t - 0.25) / 0.25;
+    return `rgb(0,${Math.round(s * 255)},255)`;
+  } else if (t < 0.75) {
+    const s = (t - 0.5) / 0.25;
+    return `rgb(${Math.round(s * 255)},255,${Math.round((1 - s) * 255)})`;
+  } else {
+    const s = (t - 0.75) / 0.25;
+    return `rgb(255,${Math.round((1 - s) * 255 + s * 255)},${Math.round(s * 255)})`;
+  }
+}
+
+function drawCsiHeatmap(portId) {
+  const canvasId = portId === "esp1" ? "csi-canvas-1" : "csi-canvas-2";
+  const canvas = document.getElementById(canvasId);
+  const ctx = canvas.getContext("2d");
+  const buffer = csiBuffers[portId];
+
+  const W = canvas.clientWidth || 860;
+  const rows = buffer.length;
+  if (rows === 0 || !buffer[0].length) return;
+  const subcarriers = buffer[0].length;
+
+  canvas.width = W;
+  canvas.height = subcarriers;
+
+  const cellW = W / CSI_COLS;
+  const cellH = 1;
+
+  let maxAmp = 0;
+  for (const row of buffer) for (const v of row) if (v > maxAmp) maxAmp = v;
+
+  const xOffset = Math.max(0, CSI_COLS - rows);
+  for (let t = 0; t < rows; t++) {
+    const col = buffer[t];
+    for (let s = 0; s < col.length; s++) {
+      ctx.fillStyle = ampToColor(col[s], maxAmp);
+      ctx.fillRect(
+        Math.floor((xOffset + t) * cellW), s * cellH,
+        Math.ceil(cellW) + 1, cellH + 1
+      );
+    }
+  }
+}
+
+function updateCsi(portId, amplitudes) {
+  if (!amplitudes || amplitudes.length === 0) return;
+  csiBuffers[portId].push(amplitudes);
+  if (csiBuffers[portId].length > CSI_COLS) csiBuffers[portId].shift();
+  drawCsiHeatmap(portId);
+}
+
+// ── Data List ──────────────────────────────────────────────────────
+function basename(p) { return p.replace(/\\/g, "/").split("/").pop(); }
+
+async function refreshDataList() {
+  try {
+    const list = await json_("/data/list");
+    if (!list.length) {
+      dataListBody.innerHTML = '<div class="muted">데이터 없음</div>';
+      return;
+    }
+    const rows = list.map(s => {
+      const allFiles = [s.esp_paths?.esp1, s.esp_paths?.esp2].filter(Boolean);
+      const chips = allFiles.map(f =>
+        `<span class="file-chip" title="${f}">${basename(f)}</span>`
+      ).join("");
+      const label = s.time_tag + (s.suffix ? ` · ${s.suffix}` : "");
+      return `<tr>
+        <td><span class="mono" style="font-size:13px;">${label}</span></td>
+        <td><div class="file-pair">${chips}</div></td>
+        <td><button class="btn-del" onclick="deleteSession('${s.session_id}')">삭제</button></td>
+      </tr>`;
+    }).join("");
+    dataListBody.innerHTML = `<table class="data-table">
+      <thead><tr><th>세션</th><th>파일</th><th></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+  } catch(e) { console.error("data list error", e); }
+}
+
+async function deleteSession(sid) {
+  if (!confirm(`세션 "${sid}" 의 파일을 삭제하시겠습니까?`)) return;
+  try {
+    await fetch(`/data/${encodeURIComponent(sid)}`, { method: "DELETE" });
+    await refreshDataList();
+  } catch(e) { alert("삭제 실패: " + e.message); }
+}
+
+btnToggle.addEventListener("click", toggle);
+refreshStatus();
+refreshDataList();
+connectWs();
+</script>
+</body>
+</html>
