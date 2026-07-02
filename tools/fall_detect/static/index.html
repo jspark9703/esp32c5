@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>실시간 낙상 감지 모니터링</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #121a33;
+      --panel-soft: #182241;
+      --text: #edf2ff;
+      --muted: #99a7d1;
+      --accent: #53c7ff;
+      --accent-2: #7bffb6;
+      --warn: #ffb454;
+      --danger: #ff6b81;
+      --grid: rgba(255, 255, 255, 0.08);
+      --border: rgba(255, 255, 255, 0.1);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Noto Sans KR", system-ui, sans-serif;
+      background:
+        radial-gradient(circle at top left, rgba(83, 199, 255, 0.18), transparent 28%),
+        radial-gradient(circle at right top, rgba(123, 255, 182, 0.12), transparent 22%),
+        linear-gradient(180deg, #0a0f1d 0%, #090d18 100%);
+      color: var(--text);
+    }
+
+    .app {
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 20px;
+    }
+
+    .panel {
+      background: rgba(18, 26, 51, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+      backdrop-filter: blur(12px);
+    }
+
+    .sidebar,
+    .main {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .section {
+      padding: 18px;
+    }
+
+    h1,
+    h2,
+    h3 {
+      margin: 0 0 12px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    h1 {
+      font-size: 24px;
+    }
+
+    h2 {
+      font-size: 16px;
+      color: var(--accent);
+    }
+
+    .muted {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background: var(--danger);
+      box-shadow: 0 0 10px rgba(255, 107, 129, 0.5);
+    }
+
+    .status-dot.connected {
+      background: var(--accent-2);
+      box-shadow: 0 0 10px rgba(123, 255, 182, 0.6);
+    }
+
+    .button-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    button {
+      border: 0;
+      border-radius: 12px;
+      padding: 10px 14px;
+      background: linear-gradient(180deg, #243460, #19274a);
+      color: var(--text);
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+
+    button:hover:not(:disabled) {
+      transform: translateY(-1px);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.secondary {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .badge {
+      padding: 4px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .badge.idle {
+      background: rgba(83, 199, 255, 0.18);
+      color: var(--accent);
+    }
+
+    .badge.suspect {
+      background: rgba(255, 180, 84, 0.2);
+      color: var(--warn);
+    }
+
+    .badge.fall {
+      background: rgba(255, 107, 129, 0.25);
+      color: var(--danger);
+    }
+
+    .badge.cooldown {
+      background: rgba(83, 199, 255, 0.12);
+      color: var(--accent);
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .stat-card {
+      background: var(--panel-soft);
+      border-radius: 14px;
+      padding: 12px;
+      min-height: 92px;
+    }
+
+    .stat-card .label {
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 6px;
+    }
+
+    .stat-card .value {
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .chart-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    .chart-card {
+      padding: 16px;
+    }
+
+    .chart-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .chart-head .legend {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-color {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+    }
+
+    canvas {
+      width: 100%;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0.01));
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      display: block;
+    }
+
+    .heatmap-canvas {
+      height: auto;
+      background: #0f172a;
+    }
+
+    .config-form {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    input {
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 10px;
+      outline: none;
+    }
+
+    input:focus {
+      border-color: var(--accent);
+    }
+
+    pre {
+      margin: 0;
+      max-height: 220px;
+      overflow: auto;
+      padding: 14px;
+      border-radius: 14px;
+      background: #0c1328;
+      color: #dbe7ff;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .alarm-modal {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.6);
+      z-index: 9999;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .alarm-modal.show {
+      display: flex;
+    }
+
+    .alarm-modal-content {
+      background: var(--panel);
+      border-radius: 12px;
+      padding: 32px;
+      max-width: 400px;
+      box-shadow: 0 20px 25px rgba(0, 0, 0, 0.2);
+      text-align: center;
+      border: 1px solid var(--border);
+    }
+
+    .alarm-modal h3 {
+      margin: 0 0 16px;
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--danger);
+    }
+
+    .alarm-modal p {
+      margin: 0 0 20px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .alarm-modal button {
+      margin: 0 6px;
+    }
+
+    @media (max-width: 1200px) {
+      .app {
+        grid-template-columns: 1fr;
+      }
+
+      .stat-grid,
+      .config-form {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 760px) {
+      .stat-grid,
+      .config-form {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <section class="panel section">
+        <div class="button-row">
+          <div class="status-pill">
+            <span id="statusDot" class="status-dot"></span>
+            <span id="statusText">중지됨</span>
+          </div>
+        </div>
+        <div style="height: 12px;"></div>
+        <label>
+          <span>ESP 포트</span>
+          <input id="portInput" type="text" placeholder="COM3" autocomplete="off" />
+        </label>
+        <div class="button-row">
+          <button id="btn-toggle">시작</button>
+        </div>
+      </section>
+
+      <section class="panel section">
+        <h2>이벤트 로그</h2>
+        <pre id="eventLog"></pre>
+      </section>
+    </aside>
+
+    <main class="main">
+      <section class="panel section">
+        <div class="toolbar">
+          <div class="status-pill">
+            <span>패킷 수</span>
+            <strong id="packetCountText">0</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel section">
+        <h2>감지 상태</h2>
+        <div id="statGrid" class="stat-grid"></div>
+      </section>
+
+      <section class="panel section">
+        <h2>CSI 진폭 히트맵</h2>
+        <canvas id="csiHeatmap" class="heatmap-canvas"></canvas>
+      </section>
+
+      <section class="panel chart-card">
+        <div class="chart-head">
+          <div>
+            <h2>이동분산 (Moving Variance)</h2>
+            <div class="muted">mv_current vs mv_threshold</div>
+          </div>
+          <div class="legend" id="mvLegend"></div>
+        </div>
+        <canvas id="mvChart" width="1200" height="280"></canvas>
+      </section>
+
+      <section class="panel section">
+        <h2>탐지 설정</h2>
+        <div style="height: 12px;"></div>
+        <form id="configForm" class="config-form" autocomplete="off">
+          <label>
+            <span>window_sec</span>
+            <input id="cfgWindowSec" type="number" step="0.1" min="0.1" autocomplete="off" />
+          </label>
+          <label>
+            <span>stride_sec</span>
+            <input id="cfgStrideSec" type="number" step="0.1" min="0.1" autocomplete="off" />
+          </label>
+          <label>
+            <span>fs_hz</span>
+            <input id="cfgFsHz" type="number" step="1" min="1" autocomplete="off" />
+          </label>
+          <label>
+            <span>mv_window_sec</span>
+            <input id="cfgMvWindowSec" type="number" step="0.01" min="0.01" autocomplete="off" />
+          </label>
+          <label>
+            <span>n_streams</span>
+            <input id="cfgNStreams" type="number" step="1" min="1" autocomplete="off" />
+          </label>
+          <label>
+            <span>bandpass_low</span>
+            <input id="cfgBandpassLow" type="number" step="0.1" min="0" autocomplete="off" />
+          </label>
+          <label>
+            <span>bandpass_high</span>
+            <input id="cfgBandpassHigh" type="number" step="0.1" min="0" autocomplete="off" />
+          </label>
+          <label>
+            <span>bandpass_order</span>
+            <input id="cfgBandpassOrder" type="number" step="1" min="1" autocomplete="off" />
+          </label>
+          <label>
+            <span>mv_threshold</span>
+            <input id="cfgMvThreshold" type="number" step="0.01" min="0" autocomplete="off" />
+          </label>
+          <label>
+            <span>min_duration_s</span>
+            <input id="cfgMinDurationS" type="number" step="0.01" min="0" autocomplete="off" />
+          </label>
+          <label>
+            <span>merge_gap_s</span>
+            <input id="cfgMergeGapS" type="number" step="0.01" min="0" autocomplete="off" />
+          </label>
+          <label>
+            <span>max_duration_s</span>
+            <input id="cfgMaxDurationS" type="number" step="0.1" min="0" autocomplete="off" />
+          </label>
+          <label>
+            <span>cooldown_s</span>
+            <input id="cfgCooldownS" type="number" step="0.1" min="0" autocomplete="off" />
+          </label>
+        </form>
+        <div style="height: 12px;"></div>
+        <div class="button-row">
+          <button id="applyConfigBtn">적용</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="alarmModal" class="alarm-modal">
+    <div class="alarm-modal-content">
+      <h3>⚠️ 낙상 감지됨</h3>
+      <p id="alarmMsg">센서에서 낙상이 감지되었습니다!</p>
+      <button onclick="dismissAlarm()">확인</button>
+    </div>
+  </div>
+
+  <script>
+    // Global state (single monitor, no multi-ESP)
+    const monitor = {
+      packetCount: 0,
+      detection: null,
+      samples: [],
+      csiBuffer: [],
+    };
+    let running = false;
+    let ws = null;
+    let reconnTimer = null;
+    let detectionConfig = {};
+    const eventLog = [];
+    const MAX_SAMPLES = 240;
+    const CSI_COLS = 200;
+
+    // Config inputs map
+    const configInputs = {
+      window_sec: document.getElementById("cfgWindowSec"),
+      stride_sec: document.getElementById("cfgStrideSec"),
+      fs_hz: document.getElementById("cfgFsHz"),
+      mv_window_sec: document.getElementById("cfgMvWindowSec"),
+      n_streams: document.getElementById("cfgNStreams"),
+      bandpass_low: document.getElementById("cfgBandpassLow"),
+      bandpass_high: document.getElementById("cfgBandpassHigh"),
+      bandpass_order: document.getElementById("cfgBandpassOrder"),
+      mv_threshold: document.getElementById("cfgMvThreshold"),
+      min_duration_s: document.getElementById("cfgMinDurationS"),
+      merge_gap_s: document.getElementById("cfgMergeGapS"),
+      max_duration_s: document.getElementById("cfgMaxDurationS"),
+      cooldown_s: document.getElementById("cfgCooldownS"),
+    };
+
+    // Generic utility functions (ported verbatim from web_serial_monitor.html)
+    function logEvent(text) {
+      const now = new Date().toLocaleTimeString();
+      eventLog.unshift(`[${now}] ${text}`);
+      while (eventLog.length > 80) {
+        eventLog.pop();
+      }
+      document.getElementById("eventLog").textContent = eventLog.join("\n");
+    }
+
+    function buildLegend(container, items) {
+      container.innerHTML = "";
+      for (const item of items) {
+        const el = document.createElement("div");
+        el.className = "legend-item";
+        el.innerHTML = `<span class="legend-color" style="background:${item.color}"></span><span>${item.label}</span>`;
+        container.appendChild(el);
+      }
+    }
+
+    function statItem(label, value, extraClass = "") {
+      return `<div class="stat-card ${extraClass}"><div class="label">${label}</div><div class="value">${value}</div></div>`;
+    }
+
+    function drawLineChart(canvas, seriesList, formatter) {
+      const ctx = canvas.getContext("2d");
+      const dpr = window.devicePixelRatio || 1;
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const padding = { top: 18, right: 20, bottom: 28, left: 52 };
+      const plotWidth = width - padding.left - padding.right;
+      const plotHeight = height - padding.top - padding.bottom;
+      if (plotWidth <= 0 || plotHeight <= 0) {
+        return;
+      }
+
+      const values = [];
+      for (const series of seriesList) {
+        values.push(...series.values.filter((v) => Number.isFinite(v)));
+      }
+      if (values.length === 0) {
+        ctx.fillStyle = "rgba(255,255,255,0.6)";
+        ctx.fillText("데이터 없음", padding.left + 4, padding.top + 20);
+        return;
+      }
+
+      const min = 0;
+      let max = Math.max(...values);
+      if (max <= min) {
+        max = 1;
+      } else {
+        max += max * 0.08;
+      }
+
+      ctx.strokeStyle = "rgba(255,255,255,0.08)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let i = 0; i <= 4; i++) {
+        const y = padding.top + (plotHeight * i) / 4;
+        ctx.moveTo(padding.left, y);
+        ctx.lineTo(padding.left + plotWidth, y);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(255,255,255,0.55)";
+      ctx.font = "12px sans-serif";
+      for (let i = 0; i <= 4; i++) {
+        const ratio = 1 - i / 4;
+        const value = min + (max - min) * ratio;
+        const y = padding.top + plotHeight * i / 4 + 4;
+        ctx.fillText(formatter(value), 8, y);
+      }
+
+      for (const series of seriesList) {
+        ctx.beginPath();
+        ctx.lineWidth = series.width || 2;
+        ctx.strokeStyle = series.color;
+        series.values.forEach((value, index) => {
+          if (!Number.isFinite(value)) {
+            return;
+          }
+          const x = padding.left + (plotWidth * index) / Math.max(series.values.length - 1, 1);
+          const y = padding.top + ((max - value) / (max - min)) * plotHeight;
+          if (index === 0) {
+            ctx.moveTo(x, y);
+          } else {
+            ctx.lineTo(x, y);
+          }
+        });
+        ctx.stroke();
+      }
+    }
+
+    // UI rendering functions
+    function renderStatGrid() {
+      const det = monitor.detection;
+      if (!det) {
+        const statGridEl = document.getElementById("statGrid");
+        statGridEl.innerHTML = [
+          statItem("상태", "-"),
+          statItem("MV값", "-"),
+          statItem("임계값", "-"),
+          statItem("신뢰도", "-"),
+          statItem("냉각남음(s)", "-"),
+          statItem("마지막 낙상", "-"),
+          statItem("PPS", "-"),
+          statItem("불규칙 갭", "-"),
+        ].join("");
+        return;
+      }
+
+      const stateMap = { idle: "대기", suspect: "의심", fall: "낙상", cooldown: "냉각중" };
+      document.getElementById("statGrid").innerHTML = [
+        statItem("상태", stateMap[det.state] || det.state, `state-${det.state}`),
+        statItem("MV값", det.mv_current ? det.mv_current.toFixed(3) : "-"),
+        statItem("임계값", det.mv_threshold ? det.mv_threshold.toFixed(3) : "-"),
+        statItem("신뢰도", det.confidence ? (det.confidence * 100).toFixed(1) + '%' : "-"),
+        statItem("냉각남음(s)", det.cooldown_remaining_s ? det.cooldown_remaining_s.toFixed(2) : "0"),
+        statItem("마지막 낙상", det.last_fall_at ? new Date(det.last_fall_at).toLocaleTimeString() : "-"),
+        statItem("PPS", det.quality ? det.quality.actual_pps.toFixed(1) : "-"),
+        statItem("불규칙 갭", det.quality ? det.quality.irregular_gaps : "-"),
+      ].join("");
+    }
+
+    function ampToColor(v, max) {
+      if (max === 0) return "rgb(0,0,0)";
+      const t = Math.min(v / max, 1);
+      if (t < 0.25) {
+        const s = t / 0.25;
+        return `rgb(0,0,${Math.round(s * 255)})`;
+      } else if (t < 0.5) {
+        const s = (t - 0.25) / 0.25;
+        return `rgb(0,${Math.round(s * 255)},255)`;
+      } else if (t < 0.75) {
+        const s = (t - 0.5) / 0.25;
+        return `rgb(${Math.round(s * 255)},255,${Math.round((1 - s) * 255)})`;
+      } else {
+        const s = (t - 0.75) / 0.25;
+        return `rgb(255,${Math.round((1 - s) * 255 + s * 255)},${Math.round(s * 255)})`;
+      }
+    }
+
+    function updateCsi(amplitudes) {
+      if (!amplitudes || amplitudes.length === 0) return;
+      monitor.csiBuffer.push(amplitudes);
+      if (monitor.csiBuffer.length > CSI_COLS) monitor.csiBuffer.shift();
+      drawCsiHeatmap();
+    }
+
+    function drawCsiHeatmap() {
+      const canvas = document.getElementById("csiHeatmap");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      const buffer = monitor.csiBuffer || [];
+
+      const W = canvas.clientWidth || 800;
+      const rows = buffer.length;
+      if (rows === 0 || !buffer[0]?.length) return;
+      const subcarriers = buffer[0].length;
+
+      canvas.width = W;
+      canvas.height = subcarriers;
+
+      const cellW = W / CSI_COLS;
+      const cellH = 1;
+
+      let maxAmp = 0;
+      for (const row of buffer) for (const v of row) if (v > maxAmp) maxAmp = v;
+
+      const xOffset = Math.max(0, CSI_COLS - rows);
+      for (let t = 0; t < rows; t++) {
+        const col = buffer[t];
+        for (let s = 0; s < col.length; s++) {
+          ctx.fillStyle = ampToColor(col[s], maxAmp);
+          ctx.fillRect(
+            Math.floor((xOffset + t) * cellW), s * cellH,
+            Math.ceil(cellW) + 1, cellH + 1
+          );
+        }
+      }
+    }
+
+    function pushMvSample(det) {
+      monitor.samples.push({ mv_current: det.mv_current, mv_threshold: det.mv_threshold });
+      if (monitor.samples.length > MAX_SAMPLES) monitor.samples.shift();
+    }
+
+    function renderMvChart() {
+      const samples = monitor.samples || [];
+      const series = [
+        { label: "mv_current", color: "#53c7ff", values: samples.map((s) => s.mv_current) },
+        { label: "mv_threshold", color: "#ffb454", width: 1.5, values: samples.map((s) => s.mv_threshold) },
+      ];
+      buildLegend(document.getElementById("mvLegend"), series);
+      drawLineChart(document.getElementById("mvChart"), series, (v) => v.toFixed(3));
+    }
+
+    function renderAll() {
+      document.getElementById("packetCountText").textContent = monitor.packetCount;
+      renderStatGrid();
+      drawCsiHeatmap();
+      renderMvChart();
+    }
+
+    // Config management
+    async function loadDetectionConfig() {
+      try {
+        const res = await fetch("/detection/config");
+        const data = await res.json();
+        detectionConfig = data;
+        hydrateConfigForm();
+      } catch (e) {
+        console.error("Failed to load config:", e);
+      }
+    }
+
+    function hydrateConfigForm() {
+      for (const [key, input] of Object.entries(configInputs)) {
+        const v = detectionConfig[key];
+        if (v !== undefined && v !== null) {
+          input.value = String(v);
+        } else {
+          input.value = "";
+        }
+      }
+    }
+
+    async function applyConfig() {
+      try {
+        const body = {};
+        for (const [key, input] of Object.entries(configInputs)) {
+          if (input.value) {
+            body[key] = Number(input.value);
+          }
+        }
+        const res = await fetch("/detection/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error(res.statusText);
+        const result = await res.json();
+        detectionConfig = result.config || {};
+        hydrateConfigForm();
+        logEvent("설정 적용됨");
+      } catch (e) {
+        alert("설정 적용 실패: " + e.message);
+        logEvent("설정 적용 실패: " + e.message);
+      }
+    }
+
+    function setRunning(r) {
+      running = r;
+      document.getElementById("statusDot").classList.toggle("connected", r);
+      document.getElementById("statusText").textContent = r ? "실행중" : "중지됨";
+      document.getElementById("btn-toggle").textContent = r ? "중지" : "시작";
+      document.getElementById("portInput").disabled = r;
+    }
+
+    async function json_(url, opts = {}) {
+      const r = await fetch(url, opts);
+      let d = null;
+      try {
+        d = await r.json();
+      } catch (_) {}
+      if (!r.ok) throw new Error(d?.detail || r.statusText);
+      return d;
+    }
+
+    async function refreshStatus() {
+      try {
+        const s = await json_("/monitor/status");
+        setRunning(s.running);
+        monitor.packetCount = s.packet_count;
+        if (s.error) {
+          logEvent("오류: " + s.error);
+        }
+        renderAll();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function toggle() {
+      document.getElementById("btn-toggle").disabled = true;
+      try {
+        if (running) {
+          await json_("/monitor/stop", { method: "POST" });
+          logEvent("모니터링 중지");
+        } else {
+          const port = document.getElementById("portInput").value.trim();
+          if (!port) {
+            alert("ESP 포트를 입력하세요");
+            return;
+          }
+          await json_("/monitor/start", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ port }),
+          });
+          logEvent("모니터링 시작");
+        }
+        await refreshStatus();
+      } catch (e) {
+        alert("오류: " + e.message);
+        logEvent("오류: " + e.message);
+      } finally {
+        document.getElementById("btn-toggle").disabled = false;
+      }
+    }
+
+    function connectWs() {
+      if (ws) return;
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${location.host}/ws/live`);
+      ws.onmessage = (ev) => {
+        const d = JSON.parse(ev.data);
+        setRunning(d.running);
+        monitor.packetCount = d.packet_count;
+        if (d.running && d.csi_amplitudes && d.csi_amplitudes.length) {
+          updateCsi(d.csi_amplitudes);
+        }
+        if (d.detection) {
+          monitor.detection = d.detection;
+          pushMvSample(d.detection);
+          if (d.detection.just_triggered) {
+            showAlarm();
+            logEvent("⚠ 낙상 감지");
+          }
+        }
+        renderAll();
+      };
+      ws.onclose = () => {
+        ws = null;
+        reconnTimer = setTimeout(connectWs, 1500);
+      };
+      ws.onerror = () => {
+        ws?.close();
+      };
+    }
+
+    function showAlarm() {
+      const modal = document.getElementById("alarmModal");
+      const msg = document.getElementById("alarmMsg");
+      msg.textContent = "센서에서 낙상이 감지되었습니다!";
+      modal.classList.add("show");
+      setTimeout(() => {
+        modal.classList.remove("show");
+      }, 5000);
+    }
+
+    function dismissAlarm() {
+      const modal = document.getElementById("alarmModal");
+      modal.classList.remove("show");
+    }
+
+    // Event listeners
+    document.getElementById("btn-toggle").addEventListener("click", toggle);
+    document.getElementById("applyConfigBtn").addEventListener("click", applyConfig);
+
+    // Page init
+    refreshStatus();
+    loadDetectionConfig();
+    connectWs();
+    logEvent("페이지 로드됨");
+  </script>
+</body>
+</html>
