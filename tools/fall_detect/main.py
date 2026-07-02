@@ -110,7 +110,6 @@ class StatusResponse(BaseModel):
 class SnapshotResponse(BaseModel):
     running: bool
     packet_count: int = 0
-    csi_amplitudes: list[float] = []
     detection: DetectionInfo | None = None
 
 
@@ -215,7 +214,6 @@ class EspMonitor:
         self._thread: threading.Thread | None = None
         self._packet_count = 0
         self._port: str | None = None
-        self._csi_amplitudes: list[float] = []
         self._last_error: str | None = None
         self._open_confirmed = threading.Event()
 
@@ -250,11 +248,6 @@ class EspMonitor:
     def error(self) -> str | None:
         with self._lock:
             return self._last_error
-
-    @property
-    def csi_amplitudes(self) -> list[float]:
-        with self._lock:
-            return self._csi_amplitudes[:]
 
     def get_window(self, window_sec: float) -> tuple[np.ndarray, np.ndarray] | None:
         """
@@ -431,7 +424,6 @@ class EspMonitor:
                         # Add to CSI buffer
                         self._csi_buffer.append((unwrapped_ts, np.asarray(amps, dtype=np.float32)))
                         self._packet_count += 1
-                        self._csi_amplitudes = amps
 
                 # Throttled periodic diagnostic summary (~10s)
                 now = time.monotonic()
@@ -542,7 +534,6 @@ async def monitor_snapshot() -> SnapshotResponse:
     return SnapshotResponse(
         running=monitor.running,
         packet_count=monitor.packet_count,
-        csi_amplitudes=monitor.csi_amplitudes,
         detection=detection_result,
     )
 
@@ -611,7 +602,6 @@ async def websocket_live(ws: WebSocket) -> None:
             snapshot = SnapshotResponse(
                 running=monitor.running,
                 packet_count=monitor.packet_count,
-                csi_amplitudes=monitor.csi_amplitudes,
                 detection=detection_result,
             )
             await ws.send_json(snapshot.model_dump())

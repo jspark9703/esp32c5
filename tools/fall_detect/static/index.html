@@ -235,9 +235,66 @@
       display: block;
     }
 
-    .heatmap-canvas {
-      height: auto;
-      background: #0f172a;
+    .nav-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .nav-btn {
+      background: var(--panel-soft);
+      border: 1px solid transparent;
+      color: var(--text);
+      padding: 12px;
+      border-radius: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.2s ease;
+    }
+
+    .nav-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .nav-btn.active {
+      background: rgba(83, 199, 255, 0.15);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    #btn-stop-grid {
+      grid-column: 1 / -1;
+      background: rgba(255, 107, 129, 0.15);
+      color: var(--danger);
+      border: 1px solid transparent;
+      padding: 12px;
+      border-radius: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    #btn-stop-grid:hover:not(:disabled) {
+      background: rgba(255, 107, 129, 0.25);
+    }
+    #btn-stop-grid:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th, td {
+      padding: 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 13px;
     }
 
     .config-form {
@@ -278,12 +335,6 @@
       border: 1px solid rgba(255, 255, 255, 0.08);
       font-size: 12px;
       line-height: 1.5;
-    }
-
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
     }
 
     .alarm-modal {
@@ -369,6 +420,24 @@
         </div>
       </section>
 
+      <section class="panel section" id="fallStatusPanel">
+        <h2>낙상 상태</h2>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span id="fallStateBadge" class="badge idle">대기</span>
+          <span class="muted">마지막 낙상: <span id="fallLastAt">-</span></span>
+        </div>
+      </section>
+
+      <section class="panel section">
+        <div id="navGrid" class="nav-grid">
+          <button class="nav-btn" data-page="monitor">모니터링</button>
+          <button class="nav-btn" data-page="config">탐지설정</button>
+          <button class="nav-btn" data-page="history">낙상기록</button>
+          <button class="nav-btn" data-page="train">Train</button>
+          <button id="btn-stop-grid" disabled>정지</button>
+        </div>
+      </section>
+
       <section class="panel section">
         <h2>이벤트 로그</h2>
         <pre id="eventLog"></pre>
@@ -376,38 +445,27 @@
     </aside>
 
     <main class="main">
-      <section class="panel section">
-        <div class="toolbar">
-          <div class="status-pill">
-            <span>패킷 수</span>
-            <strong id="packetCountText">0</strong>
+      <div id="page-monitor" class="page">
+        <section class="panel section">
+          <h2>감지 상태</h2>
+          <div id="statGrid" class="stat-grid"></div>
+        </section>
+
+        <section class="panel chart-card">
+          <div class="chart-head">
+            <div>
+              <h2>이동분산 (Moving Variance)</h2>
+              <div class="muted">mv_current vs mv_threshold</div>
+            </div>
+            <div class="legend" id="mvLegend"></div>
           </div>
-        </div>
-      </section>
+          <canvas id="mvChart" width="1200" height="280"></canvas>
+        </section>
+      </div>
 
-      <section class="panel section">
-        <h2>감지 상태</h2>
-        <div id="statGrid" class="stat-grid"></div>
-      </section>
-
-      <section class="panel section">
-        <h2>CSI 진폭 히트맵</h2>
-        <canvas id="csiHeatmap" class="heatmap-canvas"></canvas>
-      </section>
-
-      <section class="panel chart-card">
-        <div class="chart-head">
-          <div>
-            <h2>이동분산 (Moving Variance)</h2>
-            <div class="muted">mv_current vs mv_threshold</div>
-          </div>
-          <div class="legend" id="mvLegend"></div>
-        </div>
-        <canvas id="mvChart" width="1200" height="280"></canvas>
-      </section>
-
-      <section class="panel section">
-        <h2>탐지 설정</h2>
+      <div id="page-config" class="page" hidden>
+        <section class="panel section">
+          <h2>탐지 설정</h2>
         <div style="height: 12px;"></div>
         <form id="configForm" class="config-form" autocomplete="off">
           <label>
@@ -467,7 +525,32 @@
         <div class="button-row">
           <button id="applyConfigBtn">적용</button>
         </div>
-      </section>
+        </section>
+      </div>
+
+      <div id="page-history" class="page" hidden>
+        <section class="panel section">
+          <h2>낙상 기록</h2>
+          <table id="fallHistoryTable">
+            <thead>
+              <tr>
+                <th>시각</th>
+                <th>신뢰도</th>
+              </tr>
+            </thead>
+            <tbody id="fallHistoryList">
+              <tr><td colspan="2" class="muted">기록 없음</td></tr>
+            </tbody>
+          </table>
+        </section>
+      </div>
+
+      <div id="page-train" class="page" hidden>
+        <section class="panel section" style="text-align: center; padding: 60px 20px;">
+          <h2 style="margin-bottom: 16px;">DNN 모델 학습</h2>
+          <p class="muted">DNN 모델 학습 기능은 추후 제공될 예정입니다.</p>
+        </section>
+      </div>
     </main>
   </div>
 
@@ -485,7 +568,6 @@
       packetCount: 0,
       detection: null,
       samples: [],
-      csiBuffer: [],
     };
     let running = false;
     let ws = null;
@@ -493,7 +575,11 @@
     let detectionConfig = {};
     const eventLog = [];
     const MAX_SAMPLES = 240;
-    const CSI_COLS = 200;
+    
+    // Page state
+    let currentPage = "monitor";
+    const fallHistory = [];
+    const MV_SMOOTH_WINDOW = 5;
 
     // Config inputs map
     const configInputs = {
@@ -522,6 +608,44 @@
       document.getElementById("eventLog").textContent = eventLog.join("\n");
     }
 
+    function switchPage(key) {
+      currentPage = key;
+      document.querySelectorAll(".page").forEach(el => el.hidden = (el.id !== `page-${key}`));
+      document.querySelectorAll(".nav-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.page === key);
+      });
+      if (key === "history") renderFallHistory();
+    }
+
+    function recordFallEvent(det) {
+      fallHistory.unshift({ time: det.last_fall_at, confidence: det.confidence });
+      if (fallHistory.length > 100) fallHistory.pop();
+    }
+
+    function renderFallHistory() {
+      const tbody = document.getElementById("fallHistoryList");
+      if (fallHistory.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="2" class="muted">기록 없음</td></tr>';
+        return;
+      }
+      tbody.innerHTML = fallHistory.map(ev => `
+        <tr>
+          <td>${new Date(ev.time).toLocaleString()}</td>
+          <td>${ev.confidence ? (ev.confidence * 100).toFixed(1) + '%' : "-"}</td>
+        </tr>
+      `).join("");
+    }
+
+    function smooth(values, windowSize) {
+      const out = [];
+      for (let i = 0; i < values.length; i++) {
+        const start = Math.max(0, i - windowSize + 1);
+        const slice = values.slice(start, i + 1).filter(Number.isFinite);
+        out.push(slice.length ? slice.reduce((a, b) => a + b, 0) / slice.length : NaN);
+      }
+      return out;
+    }
+
     function buildLegend(container, items) {
       container.innerHTML = "";
       for (const item of items) {
@@ -541,6 +665,10 @@
       const dpr = window.devicePixelRatio || 1;
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
+      
+      // Do not resize or draw if hidden (width/height is 0) to avoid collapsing the canvas
+      if (width === 0 || height === 0) return;
+
       if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
         canvas.width = Math.floor(width * dpr);
         canvas.height = Math.floor(height * dpr);
@@ -620,12 +748,8 @@
         statGridEl.innerHTML = [
           statItem("상태", "-"),
           statItem("MV값", "-"),
-          statItem("임계값", "-"),
           statItem("신뢰도", "-"),
-          statItem("냉각남음(s)", "-"),
-          statItem("마지막 낙상", "-"),
-          statItem("PPS", "-"),
-          statItem("불규칙 갭", "-"),
+          statItem("임계값", "-"),
         ].join("");
         return;
       }
@@ -634,71 +758,9 @@
       document.getElementById("statGrid").innerHTML = [
         statItem("상태", stateMap[det.state] || det.state, `state-${det.state}`),
         statItem("MV값", det.mv_current ? det.mv_current.toFixed(3) : "-"),
-        statItem("임계값", det.mv_threshold ? det.mv_threshold.toFixed(3) : "-"),
         statItem("신뢰도", det.confidence ? (det.confidence * 100).toFixed(1) + '%' : "-"),
-        statItem("냉각남음(s)", det.cooldown_remaining_s ? det.cooldown_remaining_s.toFixed(2) : "0"),
-        statItem("마지막 낙상", det.last_fall_at ? new Date(det.last_fall_at).toLocaleTimeString() : "-"),
-        statItem("PPS", det.quality ? det.quality.actual_pps.toFixed(1) : "-"),
-        statItem("불규칙 갭", det.quality ? det.quality.irregular_gaps : "-"),
+        statItem("임계값", det.mv_threshold ? det.mv_threshold.toFixed(3) : "-"),
       ].join("");
-    }
-
-    function ampToColor(v, max) {
-      if (max === 0) return "rgb(0,0,0)";
-      const t = Math.min(v / max, 1);
-      if (t < 0.25) {
-        const s = t / 0.25;
-        return `rgb(0,0,${Math.round(s * 255)})`;
-      } else if (t < 0.5) {
-        const s = (t - 0.25) / 0.25;
-        return `rgb(0,${Math.round(s * 255)},255)`;
-      } else if (t < 0.75) {
-        const s = (t - 0.5) / 0.25;
-        return `rgb(${Math.round(s * 255)},255,${Math.round((1 - s) * 255)})`;
-      } else {
-        const s = (t - 0.75) / 0.25;
-        return `rgb(255,${Math.round((1 - s) * 255 + s * 255)},${Math.round(s * 255)})`;
-      }
-    }
-
-    function updateCsi(amplitudes) {
-      if (!amplitudes || amplitudes.length === 0) return;
-      monitor.csiBuffer.push(amplitudes);
-      if (monitor.csiBuffer.length > CSI_COLS) monitor.csiBuffer.shift();
-      drawCsiHeatmap();
-    }
-
-    function drawCsiHeatmap() {
-      const canvas = document.getElementById("csiHeatmap");
-      if (!canvas) return;
-      const ctx = canvas.getContext("2d");
-      const buffer = monitor.csiBuffer || [];
-
-      const W = canvas.clientWidth || 800;
-      const rows = buffer.length;
-      if (rows === 0 || !buffer[0]?.length) return;
-      const subcarriers = buffer[0].length;
-
-      canvas.width = W;
-      canvas.height = subcarriers;
-
-      const cellW = W / CSI_COLS;
-      const cellH = 1;
-
-      let maxAmp = 0;
-      for (const row of buffer) for (const v of row) if (v > maxAmp) maxAmp = v;
-
-      const xOffset = Math.max(0, CSI_COLS - rows);
-      for (let t = 0; t < rows; t++) {
-        const col = buffer[t];
-        for (let s = 0; s < col.length; s++) {
-          ctx.fillStyle = ampToColor(col[s], maxAmp);
-          ctx.fillRect(
-            Math.floor((xOffset + t) * cellW), s * cellH,
-            Math.ceil(cellW) + 1, cellH + 1
-          );
-        }
-      }
     }
 
     function pushMvSample(det) {
@@ -708,19 +770,32 @@
 
     function renderMvChart() {
       const samples = monitor.samples || [];
+      const rawCurrent = samples.map((s) => s.mv_current);
+      const smoothedCurrent = smooth(rawCurrent, MV_SMOOTH_WINDOW);
+      
       const series = [
-        { label: "mv_current", color: "#53c7ff", values: samples.map((s) => s.mv_current) },
+        { label: "mv_current (smoothed)", color: "#53c7ff", values: smoothedCurrent },
         { label: "mv_threshold", color: "#ffb454", width: 1.5, values: samples.map((s) => s.mv_threshold) },
       ];
       buildLegend(document.getElementById("mvLegend"), series);
       drawLineChart(document.getElementById("mvChart"), series, (v) => v.toFixed(3));
     }
 
+    function renderFallStatusPanel() {
+      const det = monitor.detection;
+      const stateMap = { idle: "대기", suspect: "의심", fall: "낙상", cooldown: "냉각중" };
+      const state = det?.state || "idle";
+      const badge = document.getElementById("fallStateBadge");
+      badge.className = `badge ${state}`;
+      badge.textContent = stateMap[state] || state;
+      document.getElementById("fallLastAt").textContent =
+        det?.last_fall_at ? new Date(det.last_fall_at).toLocaleString() : "-";
+    }
+
     function renderAll() {
-      document.getElementById("packetCountText").textContent = monitor.packetCount;
       renderStatGrid();
-      drawCsiHeatmap();
       renderMvChart();
+      renderFallStatusPanel();
     }
 
     // Config management
@@ -776,6 +851,13 @@
       document.getElementById("statusText").textContent = r ? "실행중" : "중지됨";
       document.getElementById("btn-toggle").textContent = r ? "중지" : "시작";
       document.getElementById("portInput").disabled = r;
+      document.getElementById("btn-stop-grid").disabled = !r;
+    }
+
+    async function stopMonitoring() {
+      await json_("/monitor/stop", { method: "POST" });
+      logEvent("모니터링 중지");
+      await refreshStatus();
     }
 
     async function json_(url, opts = {}) {
@@ -806,8 +888,7 @@
       document.getElementById("btn-toggle").disabled = true;
       try {
         if (running) {
-          await json_("/monitor/stop", { method: "POST" });
-          logEvent("모니터링 중지");
+          await stopMonitoring();
         } else {
           const port = document.getElementById("portInput").value.trim();
           if (!port) {
@@ -820,8 +901,8 @@
             body: JSON.stringify({ port }),
           });
           logEvent("모니터링 시작");
+          await refreshStatus();
         }
-        await refreshStatus();
       } catch (e) {
         alert("오류: " + e.message);
         logEvent("오류: " + e.message);
@@ -838,15 +919,14 @@
         const d = JSON.parse(ev.data);
         setRunning(d.running);
         monitor.packetCount = d.packet_count;
-        if (d.running && d.csi_amplitudes && d.csi_amplitudes.length) {
-          updateCsi(d.csi_amplitudes);
-        }
         if (d.detection) {
           monitor.detection = d.detection;
           pushMvSample(d.detection);
           if (d.detection.just_triggered) {
+            recordFallEvent(d.detection);
             showAlarm();
             logEvent("⚠ 낙상 감지");
+            if (currentPage === "history") renderFallHistory();
           }
         }
         renderAll();
@@ -878,8 +958,13 @@
     // Event listeners
     document.getElementById("btn-toggle").addEventListener("click", toggle);
     document.getElementById("applyConfigBtn").addEventListener("click", applyConfig);
+    document.getElementById("btn-stop-grid").addEventListener("click", stopMonitoring);
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchPage(btn.dataset.page));
+    });
 
     // Page init
+    switchPage("monitor");
     refreshStatus();
     loadDetectionConfig();
     connectWs();

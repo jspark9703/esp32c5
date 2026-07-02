@@ -25,7 +25,7 @@ class PipelineConfig:
     bandpass_low: float = 2.0
     bandpass_high: float = 50.0
     bandpass_order: int = 4
-    mv_threshold: float = 1.0
+    mv_threshold: float = 2.5
     min_duration_s: float = 0.5
     merge_gap_s: float = 0.25
     max_duration_s: float = 2.0
