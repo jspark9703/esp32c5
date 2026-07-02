@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CSI Dual-Port Collector</title>
+  <title>CSI Multi-Port Collector</title>
   <style>
     :root {
       --bg: #f3f4f6; --panel: #fff; --text: #1f2937; --muted: #6b7280;
@@ -67,6 +67,11 @@
     .btn-del { background:#fff0f0; border:1px solid #fca5a5; color:var(--bad);
       border-radius:6px; padding:4px 10px; font-size:12px; font-weight:600; cursor:pointer; min-width:auto; }
     .btn-del:hover { background:#fee2e2; }
+    .port-input-row { display:flex; gap:8px; margin-bottom:8px; align-items:center; }
+    .port-input-row input { flex:1; }
+    .btn-remove-port { background:#ffe0e0; border:1px solid #ffb3b3; color:var(--bad);
+      border-radius:6px; padding:8px 12px; font-size:12px; font-weight:600; cursor:pointer; min-width:auto; }
+    .btn-remove-port:hover { background:#ffcccc; }
     @media(max-width:600px) {
       .wrap { padding:12px; }
       .file-chip { max-width:200px; }
@@ -84,13 +89,9 @@
         <div class="row" style="margin-bottom:10px;">
           <span id="pill" class="pill stopped">Stopped</span>
         </div>
+        <div id="ports-container"></div>
         <div class="row" style="margin-bottom:8px;">
-          <label style="min-width:90px;">ESP Port 1</label>
-          <input id="inp-port1" type="text" placeholder="COM3" />
-        </div>
-        <div class="row" style="margin-bottom:8px;">
-          <label style="min-width:90px;">ESP Port 2</label>
-          <input id="inp-port2" type="text" placeholder="COM4" />
+          <button id="btn-add-port" type="button" style="flex:1; background:#e8f5e9; border:1px solid #81c784; color:#2e7d32;">+ 포트 추가</button>
         </div>
         <div class="row" style="margin-bottom:8px;">
           <label style="min-width:90px;">Prefix Folder</label>
@@ -113,32 +114,8 @@
       </div>
     </div>
 
-    <!-- Right column: ESP CSI (Dual Port) -->
-    <div class="col-right">
-      <!-- ESP1 Status -->
-      <div class="card">
-        <h2>ESP32-1 CSI</h2>
-        <div class="stat-row">
-          <div>Packets: <span id="esp-count-1" class="mono">0</span></div>
-        </div>
-        <div style="margin-top:12px;">
-          <div class="canvas-label">CSI 진폭 히트맵 (서브캐리어 × 시간)</div>
-          <canvas id="csi-canvas-1" height="128"></canvas>
-        </div>
-      </div>
-
-      <!-- ESP2 Status -->
-      <div class="card">
-        <h2>ESP32-2 CSI</h2>
-        <div class="stat-row">
-          <div>Packets: <span id="esp-count-2" class="mono">0</span></div>
-        </div>
-        <div style="margin-top:12px;">
-          <div class="canvas-label">CSI 진폭 히트맵 (서브캐리어 × 시간)</div>
-          <canvas id="csi-canvas-2" height="128"></canvas>
-        </div>
-      </div>
-    </div>
+    <!-- Right column: ESP CSI (Multi Port) -->
+    <div class="col-right" id="esp-cards-container"></div>
   </div>
 </div>
 
@@ -146,33 +123,123 @@
 const dataListBody = document.getElementById("data-list-body");
 const pill       = document.getElementById("pill");
 const btnToggle  = document.getElementById("btn-toggle");
-const inpPort1   = document.getElementById("inp-port1");
-const inpPort2   = document.getElementById("inp-port2");
 const inpPrefix  = document.getElementById("inp-prefix");
 const inpSuffix  = document.getElementById("inp-suffix");
-const espCount1  = document.getElementById("esp-count-1");
-const espCount2  = document.getElementById("esp-count-2");
 const pathsEl    = document.getElementById("paths");
+const portsContainer = document.getElementById("ports-container");
+const btnAddPort = document.getElementById("btn-add-port");
+const espCardsContainer = document.getElementById("esp-cards-container");
 
 let running = false;
 let ws = null;
 let reconnTimer = null;
+let portInputs = [];
+
+function createPortInput(idx) {
+  const row = document.createElement("div");
+  row.className = "port-input-row";
+  row.id = `port-row-${idx}`;
+  const label = document.createElement("label");
+  label.style.minWidth = "90px";
+  label.textContent = `ESP Port ${idx + 1}`;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.placeholder = idx === 0 ? "COM3" : "COM4";
+  input.className = `port-input port-${idx}`;
+  input.dataset.idx = idx;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn-remove-port";
+  btn.textContent = "제거";
+  btn.onclick = () => removePort(idx);
+  btn.style.display = portInputs.length > 1 ? "block" : "none";
+  row.appendChild(label);
+  row.appendChild(input);
+  row.appendChild(btn);
+  portsContainer.appendChild(row);
+  return input;
+}
+
+function addPort() {
+  const idx = portInputs.length;
+  const input = createPortInput(idx);
+  portInputs.push(input);
+  updateRemoveButtons();
+}
+
+function removePort(idx) {
+  const row = document.getElementById(`port-row-${idx}`);
+  if (row) row.remove();
+  portInputs.splice(idx, 1);
+  portInputs.forEach((inp, i) => {
+    inp.dataset.idx = i;
+    const rowEl = document.getElementById(`port-row-${i}`);
+    if (rowEl) rowEl.id = `port-row-${i}`;
+  });
+  updateRemoveButtons();
+}
+
+function updateRemoveButtons() {
+  portInputs.forEach((inp, i) => {
+    const row = document.getElementById(`port-row-${i}`);
+    const btn = row?.querySelector(".btn-remove-port");
+    if (btn) btn.style.display = portInputs.length > 1 ? "block" : "none";
+  });
+}
+
+function updateEspCards(espLabels) {
+  espCardsContainer.innerHTML = "";
+  espLabels.forEach(label => {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.id = `card-${label}`;
+    const h2 = document.createElement("h2");
+    h2.textContent = `${label.toUpperCase()} CSI`;
+    const statRow = document.createElement("div");
+    statRow.className = "stat-row";
+    const statDiv = document.createElement("div");
+    statDiv.textContent = `Packets: `;
+    const span = document.createElement("span");
+    span.id = `esp-count-${label}`;
+    span.className = "mono";
+    span.textContent = "0";
+    statDiv.appendChild(span);
+    statRow.appendChild(statDiv);
+    const canvasDiv = document.createElement("div");
+    canvasDiv.style.marginTop = "12px";
+    const label2 = document.createElement("div");
+    label2.className = "canvas-label";
+    label2.textContent = "CSI 진폭 히트맵 (서브캐리어 × 시간)";
+    const canvas = document.createElement("canvas");
+    canvas.id = `csi-canvas-${label}`;
+    canvas.height = 128;
+    canvasDiv.appendChild(label2);
+    canvasDiv.appendChild(canvas);
+    card.appendChild(h2);
+    card.appendChild(statRow);
+    card.appendChild(canvasDiv);
+    espCardsContainer.appendChild(card);
+  });
+}
 
 function setRunning(r) {
   running = r;
   pill.textContent = r ? "Running" : "Stopped";
   pill.className   = "pill " + (r ? "running" : "stopped");
   btnToggle.textContent = r ? "Stop" : "Start";
-  inpPort1.disabled = r;
-  inpPort2.disabled = r;
+  portInputs.forEach(inp => inp.disabled = r);
   inpPrefix.disabled = r;
   inpSuffix.disabled = r;
+  btnAddPort.disabled = r;
 }
 
 function renderPaths(status) {
   const parts = [];
-  if (status.esp_paths && status.esp_paths.esp1) parts.push("ESP1: " + status.esp_paths.esp1);
-  if (status.esp_paths && status.esp_paths.esp2) parts.push("ESP2: " + status.esp_paths.esp2);
+  Object.keys(status.esp_paths || {}).sort().forEach(label => {
+    if (status.esp_paths[label]) {
+      parts.push(label.toUpperCase() + ": " + status.esp_paths[label]);
+    }
+  });
   pathsEl.textContent = parts.join("\n");
 }
 
@@ -187,8 +254,11 @@ async function refreshStatus() {
   try {
     const s = await json_("/collector/status");
     setRunning(s.running);
-    espCount1.textContent = s.esp_packet_counts?.esp1 ?? 0;
-    espCount2.textContent = s.esp_packet_counts?.esp2 ?? 0;
+    updateEspCards(Object.keys(s.esp_packet_counts || {}).sort());
+    Object.keys(s.esp_packet_counts || {}).forEach(label => {
+      const el = document.getElementById(`esp-count-${label}`);
+      if (el) el.textContent = s.esp_packet_counts[label] ?? 0;
+    });
     renderPaths(s);
   } catch(e) { console.error(e); }
 }
@@ -199,14 +269,14 @@ async function toggle() {
     if (running) {
       await json_("/collector/stop", { method:"POST" });
     } else {
-      const port1 = inpPort1.value.trim();
-      const port2 = inpPort2.value.trim();
-      if (!port1 || !port2) { alert("두 ESP 포트를 모두 입력하세요"); return; }
-      if (port1 === port2) { alert("포트 1과 포트 2는 다른 포트여야 합니다"); return; }
+      const ports = portInputs.map(inp => inp.value.trim()).filter(p => p);
+      if (ports.length === 0) { alert("최소 1개 이상의 ESP 포트를 입력하세요"); return; }
+      const uniquePorts = new Set(ports);
+      if (uniquePorts.size !== ports.length) { alert("중복된 포트가 있습니다"); return; }
       await json_("/collector/start", {
         method:"POST",
         headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({ esp_port_1: port1, esp_port_2: port2, prefix_folder: inpPrefix.value.trim() || null, file_suffix: inpSuffix.value.trim() || null })
+        body: JSON.stringify({ esp_ports: ports, prefix_folder: inpPrefix.value.trim() || null, file_suffix: inpSuffix.value.trim() || null })
       });
     }
     await refreshStatus();
@@ -222,11 +292,14 @@ function connectWs() {
   ws.onmessage = (ev) => {
     const d = JSON.parse(ev.data);
     setRunning(d.running);
-    espCount1.textContent = d.esp_packet_counts?.esp1 ?? 0;
-    espCount2.textContent = d.esp_packet_counts?.esp2 ?? 0;
+    Object.keys(d.esp_packet_counts || {}).forEach(label => {
+      const el = document.getElementById(`esp-count-${label}`);
+      if (el) el.textContent = d.esp_packet_counts[label] ?? 0;
+    });
     if (d.running) {
-      if (d.csi_amplitudes?.esp1) updateCsi("esp1", d.csi_amplitudes.esp1);
-      if (d.csi_amplitudes?.esp2) updateCsi("esp2", d.csi_amplitudes.esp2);
+      Object.keys(d.csi_amplitudes || {}).forEach(label => {
+        if (d.csi_amplitudes[label]) updateCsi(label, d.csi_amplitudes[label]);
+      });
     }
   };
   ws.onclose = () => { ws = null; reconnTimer = setTimeout(connectWs, 1500); };
@@ -235,7 +308,7 @@ function connectWs() {
 
 // ── CSI Heatmap ────────────────────────────────────────────────────
 const CSI_COLS = 200;
-let csiBuffers = { esp1: [], esp2: [] };
+let csiBuffers = {};
 
 function ampToColor(v, max) {
   if (max === 0) return "rgb(0,0,0)";
@@ -256,14 +329,14 @@ function ampToColor(v, max) {
 }
 
 function drawCsiHeatmap(portId) {
-  const canvasId = portId === "esp1" ? "csi-canvas-1" : "csi-canvas-2";
-  const canvas = document.getElementById(canvasId);
+  const canvas = document.getElementById(`csi-canvas-${portId}`);
+  if (!canvas) return;
   const ctx = canvas.getContext("2d");
-  const buffer = csiBuffers[portId];
+  const buffer = csiBuffers[portId] || [];
 
   const W = canvas.clientWidth || 860;
   const rows = buffer.length;
-  if (rows === 0 || !buffer[0].length) return;
+  if (rows === 0 || !buffer[0]?.length) return;
   const subcarriers = buffer[0].length;
 
   canvas.width = W;
@@ -290,6 +363,7 @@ function drawCsiHeatmap(portId) {
 
 function updateCsi(portId, amplitudes) {
   if (!amplitudes || amplitudes.length === 0) return;
+  if (!csiBuffers[portId]) csiBuffers[portId] = [];
   csiBuffers[portId].push(amplitudes);
   if (csiBuffers[portId].length > CSI_COLS) csiBuffers[portId].shift();
   drawCsiHeatmap(portId);
@@ -306,7 +380,7 @@ async function refreshDataList() {
       return;
     }
     const rows = list.map(s => {
-      const allFiles = [s.esp_paths?.esp1, s.esp_paths?.esp2].filter(Boolean);
+      const allFiles = Object.values(s.esp_paths || {}).filter(Boolean);
       const chips = allFiles.map(f =>
         `<span class="file-chip" title="${f}">${basename(f)}</span>`
       ).join("");
@@ -333,6 +407,12 @@ async function deleteSession(sid) {
 }
 
 btnToggle.addEventListener("click", toggle);
+btnAddPort.addEventListener("click", addPort);
+
+// Initialize with 2 ports by default
+addPort();
+addPort();
+
 refreshStatus();
 refreshDataList();
 connectWs();

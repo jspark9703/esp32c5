@@ -61,8 +61,7 @@ class SnapshotResponse(BaseModel):
 
 
 class StartRequest(BaseModel):
-    esp_port_1: str
-    esp_port_2: str
+    esp_ports: list[str]
     file_suffix: str | None = None
     prefix_folder: str | None = None
 
@@ -306,21 +305,24 @@ class EspCollector:
                 self._running = False
 
 
-# ──────────────────────── DualEspCollector ─────────────────────────
-class DualEspCollector:
+# ──────────────────────── MultiEspCollector ─────────────────────────
+class MultiEspCollector:
     def __init__(self) -> None:
-        self.esp = {"esp1": EspCollector("esp1"), "esp2": EspCollector("esp2")}
+        self.esp: dict[str, EspCollector] = {}
 
     @property
     def running(self) -> bool:
         return any(c.running for c in self.esp.values())
 
-    async def start(self, esp_port_1: str, esp_port_2: str, file_suffix: str | None = None, prefix_folder: str | None = None) -> StatusResponse:
+    async def start(self, esp_ports: list[str], file_suffix: str | None = None, prefix_folder: str | None = None) -> StatusResponse:
         if self.running:
             return self.status()
 
-        if esp_port_1 == esp_port_2:
-            raise ValueError("esp_port_1 and esp_port_2 must be different")
+        if len(esp_ports) == 0:
+            raise ValueError("At least one ESP port must be provided")
+
+        if len(esp_ports) != len(set(esp_ports)):
+            raise ValueError("All ESP ports must be unique")
 
         now = datetime.now()
         time_tag = now.strftime("%y%m%d_%H%M%S")
@@ -330,11 +332,14 @@ class DualEspCollector:
         prefix = _sanitize_prefix(prefix_folder)
         base_dir = DATA_DIR / prefix if prefix else DATA_DIR
 
-        esp1_path = base_dir / "esp32_1" / f"csi_{time_tag}{sfx_part}.csv"
-        esp2_path = base_dir / "esp32_2" / f"csi_{time_tag}{sfx_part}.csv"
+        self.esp = {}
+        for idx, port in enumerate(esp_ports, 1):
+            label = f"esp{idx}"
+            esp_path = base_dir / f"esp32_{idx}" / f"csi_{time_tag}{sfx_part}.csv"
+            collector = EspCollector(label)
+            collector.start(port, esp_path)
+            self.esp[label] = collector
 
-        self.esp["esp1"].start(esp_port_1, esp1_path)
-        self.esp["esp2"].start(esp_port_2, esp2_path)
         return self.status()
 
     async def stop(self) -> StatusResponse:
@@ -345,17 +350,16 @@ class DualEspCollector:
     def status(self) -> StatusResponse:
         return StatusResponse(
             running=self.running,
-            esp_ports={"esp1": self.esp["esp1"]._port if self.esp["esp1"].running else None,
-                       "esp2": self.esp["esp2"]._port if self.esp["esp2"].running else None},
-            esp_paths={"esp1": self.esp["esp1"].output_path, "esp2": self.esp["esp2"].output_path},
-            esp_packet_counts={"esp1": self.esp["esp1"].packet_count, "esp2": self.esp["esp2"].packet_count},
+            esp_ports={label: c._port if c.running else None for label, c in self.esp.items()},
+            esp_paths={label: c.output_path for label, c in self.esp.items()},
+            esp_packet_counts={label: c.packet_count for label, c in self.esp.items()},
         )
 
     def snapshot(self) -> SnapshotResponse:
         return SnapshotResponse(
             running=self.running,
-            esp_packet_counts={"esp1": self.esp["esp1"].packet_count, "esp2": self.esp["esp2"].packet_count},
-            csi_amplitudes={"esp1": self.esp["esp1"].csi_amplitudes, "esp2": self.esp["esp2"].csi_amplitudes},
+            esp_packet_counts={label: c.packet_count for label, c in self.esp.items()},
+            csi_amplitudes={label: c.csi_amplitudes for label, c in self.esp.items()},
         )
 
     async def close(self) -> None:
@@ -366,7 +370,7 @@ class DualEspCollector:
 # ──────────────────────────── FastAPI ──────────────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    collector = DualEspCollector()
+    collector = MultiEspCollector()
     app.state.collector = collector
     try:
         yield
@@ -391,11 +395,10 @@ async def health() -> dict[str, str]:
 
 @app.post("/collector/start", response_model=StatusResponse)
 async def start_collector(payload: StartRequest) -> StatusResponse:
-    collector: DualEspCollector = app.state.collector
+    collector: MultiEspCollector = app.state.collector
     try:
         return await collector.start(
-            esp_port_1=payload.esp_port_1,
-            esp_port_2=payload.esp_port_2,
+            esp_ports=payload.esp_ports,
             file_suffix=payload.file_suffix,
             prefix_folder=payload.prefix_folder,
         )
@@ -405,39 +408,39 @@ async def start_collector(payload: StartRequest) -> StatusResponse:
 
 @app.post("/collector/stop", response_model=StatusResponse)
 async def stop_collector() -> StatusResponse:
-    collector: DualEspCollector = app.state.collector
+    collector: MultiEspCollector = app.state.collector
     return await collector.stop()
 
 
 @app.get("/collector/status", response_model=StatusResponse)
 async def collector_status() -> StatusResponse:
-    collector: DualEspCollector = app.state.collector
+    collector: MultiEspCollector = app.state.collector
     return collector.status()
 
 
 @app.get("/collector/snapshot", response_model=SnapshotResponse)
 async def collector_snapshot() -> SnapshotResponse:
-    collector: DualEspCollector = app.state.collector
+    collector: MultiEspCollector = app.state.collector
     return collector.snapshot()
 
 
 def _list_sessions() -> list[DataSession]:
-    esp1_dir = DATA_DIR / "esp32_1"
-    esp2_dir = DATA_DIR / "esp32_2"
     sessions: dict[str, DataSession] = {}
 
-    for esp_num, esp_dir in [("esp1", esp1_dir), ("esp2", esp2_dir)]:
-        if esp_dir.exists():
-            for f in sorted(esp_dir.glob("csi_*.csv")):
-                name = f.stem[4:]  # strip "csi_"
-                time_tag = name[:13]
-                suffix_part = name[13:].lstrip("_") or None
-                sid = time_tag + (f"_{suffix_part}" if suffix_part else "")
-                if sid not in sessions:
-                    sessions[sid] = DataSession(
-                        session_id=sid, time_tag=time_tag, suffix=suffix_part
-                    )
-                sessions[sid].esp_paths[esp_num] = str(f)
+    if DATA_DIR.exists():
+        for esp_dir in sorted(DATA_DIR.glob("esp32_*")):
+            if esp_dir.is_dir():
+                esp_label = esp_dir.name.replace("esp32_", "esp")
+                for f in sorted(esp_dir.glob("csi_*.csv")):
+                    name = f.stem[4:]  # strip "csi_"
+                    time_tag = name[:13]
+                    suffix_part = name[13:].lstrip("_") or None
+                    sid = time_tag + (f"_{suffix_part}" if suffix_part else "")
+                    if sid not in sessions:
+                        sessions[sid] = DataSession(
+                            session_id=sid, time_tag=time_tag, suffix=suffix_part
+                        )
+                    sessions[sid].esp_paths[esp_label] = str(f)
 
     return sorted(sessions.values(), key=lambda s: s.time_tag, reverse=True)
 
@@ -465,7 +468,7 @@ async def data_delete(session_id: str) -> dict[str, str]:
 @app.websocket("/ws/live")
 async def websocket_live(ws: WebSocket) -> None:
     await ws.accept()
-    collector: DualEspCollector = app.state.collector
+    collector: MultiEspCollector = app.state.collector
     try:
         while True:
             await ws.send_json(collector.snapshot().model_dump())

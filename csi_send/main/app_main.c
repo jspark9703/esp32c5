@@ -25,7 +25,7 @@
 #include "esp_now.h"
 
 // 1: 5GHz (channel 48), 0: 2.4GHz (channel 11)
-#define USE_5G_BAND 0
+#define USE_5G_BAND 1
 
 #if USE_5G_BAND
 #define CONFIG_LESS_INTERFERENCE_CHANNEL 48
