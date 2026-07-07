@@ -49,7 +49,7 @@
 
 #define CONFIG_ESP_NOW_PHYMODE WIFI_PHY_MODE_HE20
 #define CONFIG_ESP_NOW_RATE WIFI_PHY_RATE_MCS0_LGI
-#define CONFIG_SEND_FREQUENCY 200
+#define CONFIG_SEND_FREQUENCY 100
 
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
 #define ESP_IF_WIFI_STA ESP_MAC_WIFI_STA
@@ -57,7 +57,6 @@
 
 static const uint8_t CONFIG_CSI_SEND_MAC[] = {0x1a, 0x00, 0x00, 0x00, 0x00, 0x00};
 static const char *TAG = "csi_send";
-
 static void wifi_init()
 {
     ESP_ERROR_CHECK(esp_event_loop_create_default());

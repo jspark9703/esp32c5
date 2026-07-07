@@ -42,7 +42,7 @@ ESP_CSV_HEADER = [
     "bandwidth", "smoothing", "not_sounding", "aggregation", "stbc",
     "fec_coding", "sgi", "noise_floor", "ampdu_cnt", "channel",
     "secondary_channel", "local_timestamp", "ant", "sig_len",
-    "rx_state", "len", "first_word", "data",
+    "rx_state", "fft_gain", "agc_gain", "len", "first_word", "data",
 ]
 
 
@@ -139,7 +139,7 @@ def _parse_csi_frame(frame: bytes) -> list | None:
         _, _, _, _, seq, mac_bytes, rssi, rate,
         sig_mode, mcs, bandwidth, smoothing, not_sounding, aggregation, stbc,
         fec_coding, sgi, noise_floor, ampdu_cnt, channel, secondary_channel,
-        ant, sig_len, rx_state, local_timestamp, _fft, _agc, csi_len_v,
+        ant, sig_len, rx_state, local_timestamp, fft_gain, agc_gain, csi_len_v,
         first_word_invalid, _reserved,
     ) = hdr
     mac = ":".join(f"{b:02x}" for b in mac_bytes)
@@ -147,7 +147,7 @@ def _parse_csi_frame(frame: bytes) -> list | None:
         "CSI_DATA", seq, mac, rssi, rate, sig_mode, mcs, bandwidth, smoothing,
         not_sounding, aggregation, stbc, fec_coding, sgi, noise_floor,
         ampdu_cnt, channel, secondary_channel, local_timestamp, ant, sig_len,
-        rx_state, csi_len_v, first_word_invalid, json.dumps(csi_raw),
+        rx_state, fft_gain, agc_gain, csi_len_v, first_word_invalid, json.dumps(csi_raw),
     ]
 
 
